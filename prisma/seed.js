@@ -9,12 +9,16 @@ async function main() {
   // 1. Create or update Default Gym
   const gym = await prisma.gym.upsert({
     where: { id: '00000000-0000-0000-0000-000000000001' },
-    update: {},
+    update: {
+      legalName: 'THE WAY Fitness Inc.',
+      tradeName: 'THE WAY Gym & Performance Lab',
+      logoUrl: '/the-way-logo-full.png'
+    },
     create: {
       id: '00000000-0000-0000-0000-000000000001',
-      legalName: 'IronPulse Fitness Inc.',
-      tradeName: 'IronPulse Athletic Club & Performance Lab',
-      contactEmail: 'billing@ironpulse.club',
+      legalName: 'THE WAY Fitness Inc.',
+      tradeName: 'THE WAY Gym & Performance Lab',
+      contactEmail: 'billing@thewaygym.club',
       phone: '+1 (512) 890-4400',
       address: '450 Spartan Way, Suite 100',
       city: 'Austin',
@@ -23,8 +27,8 @@ async function main() {
       country: 'United States',
       timezone: 'America/Chicago',
       currency: 'USD',
-      logoUrl: 'https://images.unsplash.com/photo-1517838277536-f5f99be501cd?w=160&auto=format&fit=crop&q=80',
-      website: 'https://ironpulse.club'
+      logoUrl: '/the-way-logo-full.png',
+      website: 'https://thewaygym.club'
     }
   });
 

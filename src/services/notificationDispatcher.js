@@ -164,145 +164,93 @@ export class NotificationDispatcher {
     const config = integration?.config || {};
 
     // -------------------------------------------------------------
-    // CHANNEL: EMAIL (Brevo or SendGrid)
+    // CHANNEL: EMAIL (Custom Brevo v3)
     // -------------------------------------------------------------
     if (channel === 'EMAIL') {
-      const brevoKey = config.brevoApiKey || process.env.BREVO_API_KEY;
-      const sendgridKey = config.apiKey || process.env.SENDGRID_API_KEY;
-      const fromEmail = config.fromEmail || process.env.BREVO_FROM_EMAIL || process.env.BREVO_SENDER_EMAIL || process.env.SENDGRID_FROM_EMAIL || process.env.SYSTEM_FROM_EMAIL || 'billing@ironpulse.club';
+      const brevoKey = config.brevoApiKey;
+      const fromEmail = config.fromEmail || 'billing@ironpulse.club';
 
-      // 1. Try Brevo (Sendinblue) API if configured
-      if (brevoKey && !brevoKey.includes('placeholder')) {
-        try {
-          const emailPayload = JSON.stringify({
-            sender: { name: config.fromName || 'IronPulse Gym Billing', email: fromEmail },
-            to: [{ email: recipient, name: context.memberName || 'Gym Member' }],
-            subject: interpolatedSubject,
-            textContent: interpolatedMessage,
-            htmlContent: `<div style="font-family: Arial, sans-serif; line-height: 1.6; color: #222; padding: 16px;"><p>${interpolatedMessage.replace(/\n/g, '<br/>')}</p><br/><hr style="border:0;border-top:1px solid #eee;"/><p style="font-size:11px;color:#888;">IronPulse Athletic Club & Performance Lab</p></div>`
-          });
+      // Require tenant's custom Brevo credentials
+      if (!brevoKey || brevoKey.includes('placeholder')) {
+        return {
+          delivered: false,
+          status: 'PENDING',
+          provider: 'UNCONFIGURED',
+          message: interpolatedMessage,
+          subject: interpolatedSubject,
+          failureReason: 'Custom Brevo API Key is not configured for this gym. Please enter your Brevo credentials in Gym Settings -> Notification Rules.'
+        };
+      }
 
-          const options = {
-            hostname: 'api.brevo.com',
-            port: 443,
-            path: '/v3/smtp/email',
-            method: 'POST',
-            headers: {
-              'api-key': brevoKey,
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'Content-Length': Buffer.byteLength(emailPayload)
-            }
-          };
+      // Execute Brevo (Sendinblue) API request
+      try {
+        const emailPayload = JSON.stringify({
+          sender: { name: config.fromName || 'Gym Billing', email: fromEmail },
+          to: [{ email: recipient, name: context.memberName || 'Gym Member' }],
+          subject: interpolatedSubject,
+          textContent: interpolatedMessage,
+          htmlContent: `<div style="font-family: Arial, sans-serif; line-height: 1.6; color: #222; padding: 16px;"><p>${interpolatedMessage.replace(/\n/g, '<br/>')}</p><br/><hr style="border:0;border-top:1px solid #eee;"/><p style="font-size:11px;color:#888;">${context.gymName || 'Gym Billing'}</p></div>`
+        });
 
-          const res = await this._sendHttpsRequest(options, emailPayload);
-          if (res.statusCode >= 200 && res.statusCode < 300) {
-            return {
-              delivered: true,
-              status: 'SENT',
-              provider: 'BREVO',
-              sentAt: new Date(),
-              message: interpolatedMessage,
-              subject: interpolatedSubject
-            };
-          } else {
-            return {
-              delivered: false,
-              status: 'FAILED',
-              provider: 'BREVO',
-              message: interpolatedMessage,
-              failureReason: `Brevo error (HTTP ${res.statusCode}): ${res.body}`
-            };
+        const options = {
+          hostname: 'api.brevo.com',
+          port: 443,
+          path: '/v3/smtp/email',
+          method: 'POST',
+          headers: {
+            'api-key': brevoKey,
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'Content-Length': Buffer.byteLength(emailPayload)
           }
-        } catch (err) {
+        };
+
+        const res = await this._sendHttpsRequest(options, emailPayload);
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          return {
+            delivered: true,
+            status: 'SENT',
+            provider: 'BREVO',
+            sentAt: new Date(),
+            message: interpolatedMessage,
+            subject: interpolatedSubject
+          };
+        } else {
           return {
             delivered: false,
             status: 'FAILED',
             provider: 'BREVO',
             message: interpolatedMessage,
-            failureReason: `Brevo network error: ${err.message}`
+            failureReason: `Brevo error (HTTP ${res.statusCode}): ${res.body}`
           };
         }
+      } catch (err) {
+        return {
+          delivered: false,
+          status: 'FAILED',
+          provider: 'BREVO',
+          message: interpolatedMessage,
+          failureReason: `Brevo network error: ${err.message}`
+        };
       }
-
-      // 2. Try SendGrid as fallback
-      if (sendgridKey && !sendgridKey.includes('placeholder')) {
-        try {
-          const emailPayload = JSON.stringify({
-            personalizations: [{ to: [{ email: recipient }] }],
-            from: { email: fromEmail, name: 'IronPulse Gym Billing' },
-            subject: interpolatedSubject,
-            content: [{ type: 'text/plain', value: interpolatedMessage }]
-          });
-
-          const options = {
-            hostname: 'api.sendgrid.com',
-            port: 443,
-            path: '/v3/mail/send',
-            method: 'POST',
-            headers: {
-              'Authorization': `Bearer ${sendgridKey}`,
-              'Content-Type': 'application/json',
-              'Content-Length': Buffer.byteLength(emailPayload)
-            }
-          };
-
-          const res = await this._sendHttpsRequest(options, emailPayload);
-          if (res.statusCode >= 200 && res.statusCode < 300) {
-            return {
-              delivered: true,
-              status: 'SENT',
-              provider: 'SENDGRID',
-              sentAt: new Date(),
-              message: interpolatedMessage,
-              subject: interpolatedSubject
-            };
-          } else {
-            return {
-              delivered: false,
-              status: 'FAILED',
-              provider: 'SENDGRID',
-              message: interpolatedMessage,
-              failureReason: `SendGrid error (HTTP ${res.statusCode}): ${res.body}`
-            };
-          }
-        } catch (err) {
-          return {
-            delivered: false,
-            status: 'FAILED',
-            provider: 'SENDGRID',
-            message: interpolatedMessage,
-            failureReason: `SendGrid network error: ${err.message}`
-          };
-        }
-      }
-
-      // Neither configured
-      return {
-        delivered: false,
-        status: 'PENDING',
-        provider: 'UNCONFIGURED',
-        message: interpolatedMessage,
-        subject: interpolatedSubject,
-        failureReason: 'Email provider API key (BREVO_API_KEY or SENDGRID_API_KEY) is required for live email dispatch. Queued as PENDING.'
-      };
     }
 
     // -------------------------------------------------------------
-    // CHANNEL: SMS (Twilio)
+    // CHANNEL: SMS (Custom Twilio)
     // -------------------------------------------------------------
     if (channel === 'SMS') {
-      const accountSid = config.accountSid || process.env.TWILIO_ACCOUNT_SID;
-      const authToken = config.authToken || process.env.TWILIO_AUTH_TOKEN;
-      const fromPhone = config.fromPhone || process.env.TWILIO_PHONE_NUMBER;
+      const accountSid = config.accountSid;
+      const authToken = config.authToken;
+      const fromPhone = config.fromPhone;
 
       if (!accountSid || !authToken || !fromPhone || accountSid.includes('placeholder')) {
         return {
           delivered: false,
           status: 'PENDING',
+          provider: 'UNCONFIGURED',
           message: interpolatedMessage,
           subject: interpolatedSubject,
-          failureReason: 'Twilio credentials (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER) are required for live SMS dispatch. Queued as CONFIGURATION_REQUIRED.'
+          failureReason: 'Custom Twilio credentials (Account SID, Auth Token, Sender Phone Number) are not configured for this gym. Please enter your Twilio credentials in Gym Settings -> Notification Rules.'
         };
       }
 
